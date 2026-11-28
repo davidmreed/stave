@@ -914,7 +914,7 @@ def test_set_crew_assignment__assign_crew_over_individual_assignments(db):
     # Swapping roles requires the Crew have a non-None
     # get_context()
     game = GameFactory(event=application.form.event)
-    models.RoleGroupCrewAssignment.objects.create(
+    rgca = models.RoleGroupCrewAssignment.objects.create(
         crew_overrides=crew, game=game, role_group=role.role_group
     )
     models.CrewAssignment.objects.create(user=application.user, crew=crew, role=role)
@@ -922,6 +922,8 @@ def test_set_crew_assignment__assign_crew_over_individual_assignments(db):
     am = AvailabilityManager.with_application_form(application.form)
     am.set_crew_assignment(role.role_group, static_crew, game=game)
 
+    rgca.refresh_from_db()
+    assert rgca.crew == static_crew
     # All CrewAssignments from the override crew should be removed
     # There should be no blanking overrides
     assert not models.CrewAssignment.objects.filter(crew=crew).exists()
@@ -1400,7 +1402,6 @@ def test_set_crew_assignment(db):
     rgca = models.RoleGroupCrewAssignment.objects.create(
         crew_overrides=override_crew, game=game, role_group=role_group
     )
-
     # Create an application for the user
     application = ApplicationFactory(
         form=application_form,

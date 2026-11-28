@@ -929,7 +929,6 @@ class RoleGroupCrewAssignment(models.Model):
     )
 
     def effective_crew_by_role_id(self) -> dict[uuid.UUID, CrewAssignment]:
-        # TODO: ensure these queries are efficient
         crew_assignments_by_role: dict[uuid.UUID, CrewAssignment] = {}
 
         if self.crew:

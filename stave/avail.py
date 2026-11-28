@@ -497,6 +497,7 @@ class AvailabilityManager:
             game.end_time if game else None,
             not role.nonexclusive,
         )
+        breakpoint()
 
         return [
             t
@@ -772,7 +773,6 @@ class AvailabilityManager:
                 )
                 existing_crew_assignment.crew_overrides = crew_overrides
 
-            existing_crew_assignment.save()
             # 3. Check whether any members of the static crew are unavailable.
             #   a. if swappable, swap them out of their existing assignments.
             #   b. if not swappable, override them to a blank on the new override crew.
@@ -797,6 +797,7 @@ class AvailabilityManager:
 
             # Set the crew on the RoleGroupCrewAssignment
             existing_crew_assignment.crew = static_crew
+            existing_crew_assignment.save()
 
             # Create blank assignments on the override crew for all roles
             # that we couldn't swap out of.
