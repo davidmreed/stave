@@ -497,7 +497,6 @@ class AvailabilityManager:
             game.end_time if game else None,
             not role.nonexclusive,
         )
-        breakpoint()
 
         return [
             t

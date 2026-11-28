@@ -939,6 +939,9 @@ def test_set_crew_assignment__assign_crew_with_unavailable_member_blanks(db):
         form__role_groups=[second_role_group],
         roles=second_role_group.roles.all(),
     )
+    # ApplicationFormFactory's post-generation hook replaces the supplied
+    # role_groups with a random sample, so pin the intended form groups here.
+    application.form.role_groups.set([second_role_group])
 
     # Create two Games and two RoleGroupCrewAssignments with different Role Groups
     # and different Application Forms.
@@ -964,7 +967,14 @@ def test_set_crew_assignment__assign_crew_with_unavailable_member_blanks(db):
     )
     # The other game/role group cannot be on the same form,
     # or it'll be swappable.
-    game = GameFactory(event=application.form.event, order_key=1)
+    game_start = datetime.now(tz=timezone.utc)
+    game_end = game_start + timedelta(hours=2)
+    game = GameFactory(
+        event=application.form.event,
+        order_key=1,
+        start_time=game_start,
+        end_time=game_end,
+    )
     rgca = models.RoleGroupCrewAssignment.objects.create(
         crew_overrides=crew, game=game, role_group=second_role_group
     )
@@ -974,8 +984,8 @@ def test_set_crew_assignment__assign_crew_with_unavailable_member_blanks(db):
     static_crew_game = GameFactory(
         event=application.form.event,
         order_key=2,
-        start_time=game.start_time,
-        end_time=game.end_time,
+        start_time=game_start,
+        end_time=game_end,
     )
     static_crew_rgca = models.RoleGroupCrewAssignment.objects.create(
         game=static_crew_game,
@@ -990,6 +1000,8 @@ def test_set_crew_assignment__assign_crew_with_unavailable_member_blanks(db):
     am = AvailabilityManager.with_application_form(application.form)
     am.set_crew_assignment(first_role_group, static_crew, game=static_crew_game)
     static_crew_rgca.refresh_from_db()
+    static_crew_rgca.crew.refresh_from_db()
+    static_crew_rgca.crew_overrides.refresh_from_db()
 
     # End state should have the user NOT staffed on the static crew,
     # and remaining staffed on the override crew
