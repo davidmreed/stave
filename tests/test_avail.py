@@ -3,6 +3,7 @@ from tests.factories import (
     CrewFactory,
     ApplicationFormFactory,
     RoleFactory,
+    RoleGroupFactory,
     GameFactory,
     UserFactory,
 )
@@ -579,6 +580,12 @@ def test_user_static_crew_availability(db):
 
     user = UserFactory()
     role = role_group.roles.first()
+    ApplicationFactory(
+        user=user,
+        form=application_form,
+        status=models.ApplicationStatus.CONFIRMED,
+        roles=role_group.roles.all(),
+    )
     models.CrewAssignment.objects.create(user=user, crew=crew, role=role)
 
     am = AvailabilityManager.with_application_form(application_form)
@@ -627,10 +634,9 @@ def test_get_game_count_for_user(db):
 
     am = AvailabilityManager.with_application_form(application_form)
 
+    assert am.game_counts_by_user == {user.id: 2}
     assert am.get_game_count_for_user(user) == 2
     assert am.get_game_count_for_user(user2) == 0
-
-    assert am.game_counts_by_user == {user.id: 2, user2.id: 0}
 
 
 def test_get_application_counts_and_get_potential_applications(db):
@@ -871,7 +877,7 @@ def test_set_assignment__replace_existing(db):
     assert other_application.status == models.ApplicationStatus.ASSIGNMENT_PENDING
 
 
-def test_set_assignment__removes_existing_assignment(db):
+def test_set_assignment__none_removes_existing_assignment(db):
     application = ApplicationFactory(
         status=models.ApplicationStatus.ASSIGNMENT_PENDING,
         form__application_kind=models.ApplicationKind.ASSIGN_ONLY,
@@ -922,37 +928,79 @@ def test_set_crew_assignment__assign_crew_over_individual_assignments(db):
 
 
 def test_set_crew_assignment__assign_crew_with_unavailable_member_blanks(db):
+    first_role_group = RoleGroupFactory()
+    second_role_group = RoleGroupFactory(league=first_role_group.league)
     application = ApplicationFactory(
         status=models.ApplicationStatus.ASSIGNMENT_PENDING,
+        form__event__league=first_role_group.league,
         form__application_kind=models.ApplicationKind.ASSIGN_ONLY,
+        form__role_groups=[second_role_group],
+        roles=second_role_group.roles.all(),
     )
-    role = application.roles.first()
+
+    # Create two Games and two RoleGroupCrewAssignments with different Role Groups
+    # and different Application Forms.
+    # On one, we'll assign application's user on the override crew.
+    # On the other, we'll assign them as part of a static crew.
+    # We should see them get blanked on the latter since they aren't swappable.
+
     crew = CrewFactory(
         kind=models.CrewKind.OVERRIDE_CREW,
         event=application.form.event,
-        role_group=role.role_group,
+        role_group=second_role_group,
+    )
+    models.CrewAssignment.objects.create(
+        user=application.user, crew=crew, role=second_role_group.roles.first()
     )
     static_crew = CrewFactory(
         kind=models.CrewKind.GAME_CREW,
         event=application.form.event,
-        role_group=role.role_group,
+        role_group=first_role_group,
     )
-    # Swapping roles requires the Crew have a non-None
-    # get_context()
-    game = GameFactory(event=application.form.event)
+    models.CrewAssignment.objects.create(
+        user=application.user, crew=static_crew, role=first_role_group.roles.first()
+    )
+    # The other game/role group cannot be on the same form,
+    # or it'll be swappable.
+    game = GameFactory(event=application.form.event, order_key=1)
     rgca = models.RoleGroupCrewAssignment.objects.create(
-        crew_overrides=crew, game=game, role_group=role.role_group
+        crew_overrides=crew, game=game, role_group=second_role_group
     )
-    models.CrewAssignment.objects.create(user=application.user, crew=crew, role=role)
-
-    static_crew_game = GameFactory(event=application.form.event)
+    # The second game is at the same time as the first,
+    # so one of our crew members will have a conflict.
+    # It's a non-swappable conflict because it's on a different role group.
+    static_crew_game = GameFactory(
+        event=application.form.event,
+        order_key=2,
+        start_time=game.start_time,
+        end_time=game.end_time,
+    )
+    static_crew_rgca = models.RoleGroupCrewAssignment.objects.create(
+        game=static_crew_game,
+        role_group=first_role_group,
+        crew_overrides=CrewFactory(
+            kind=models.CrewKind.OVERRIDE_CREW,
+            event=application.form.event,
+            role_group=first_role_group,
+        ),
+    )
 
     am = AvailabilityManager.with_application_form(application.form)
-    am.set_crew_assignment(role.role_group, static_crew, game=static_crew_game)
-    static_rgca = models.RoleGroupCrewAssignment.objects.get(crew=static_crew)
+    am.set_crew_assignment(first_role_group, static_crew, game=static_crew_game)
+    static_crew_rgca.refresh_from_db()
 
-    assert rgca.effective_crew_by_role_id()[role.id].user == application.user
-    assert static_rgca.effective_crew_by_role_id()[role.id].user is None
+    # End state should have the user NOT staffed on the static crew,
+    # and remaining staffed on the override crew
+    assert (
+        rgca.effective_crew_by_role_id()[second_role_group.roles.first().id].user
+        == application.user
+    )
+    assert (
+        static_crew_rgca.effective_crew_by_role_id()[
+            first_role_group.roles.first().id
+        ].user
+        is None
+    )
 
 
 def test_set_assignment__swap_roles_one_to_one_on_override_crew(db):
@@ -1333,7 +1381,6 @@ def test_set_assignment__static_crew_override_replace_blank_with_original(db):
 
 
 def test_set_crew_assignment(db):
-    # Test set_crew_assignment method
     application_form = ApplicationFormFactory()
     role_group = application_form.role_groups.first()
     assert role_group
@@ -1344,16 +1391,14 @@ def test_set_crew_assignment(db):
         event=application_form.event,
         role_group=role_group,
     )
-    # Create an override crew
     override_crew = CrewFactory(
         kind=models.CrewKind.OVERRIDE_CREW,
         event=application_form.event,
         role_group=role_group,
     )
     game = GameFactory(event=application_form.event)
-    # Create RoleGroupCrewAssignment with static crew
     rgca = models.RoleGroupCrewAssignment.objects.create(
-        crew=static_crew, game=game, role_group=role_group
+        crew_overrides=override_crew, game=game, role_group=role_group
     )
 
     # Create an application for the user
@@ -1365,19 +1410,11 @@ def test_set_crew_assignment(db):
     user = application.user
     role = role_group.roles.first()
 
-    # Assign the user to the static crew
     models.CrewAssignment.objects.create(user=user, crew=static_crew, role=role)
 
     am = AvailabilityManager.with_application_form(application_form)
-    # Assign the override crew to the game
-    am.set_crew_assignment(role_group, override_crew, game)
+    am.set_crew_assignment(role_group, static_crew, game)
 
-    # The RoleGroupCrewAssignment should now have the override crew
     rgca.refresh_from_db()
     assert rgca.crew_overrides == override_crew
-    # The static crew should be removed from the RoleGroupCrewAssignment
-    assert rgca.crew is None
-    # The override crew should have a blank assignment for the role
-    assert override_crew.get_assignments_by_role_id()[role.id].user is None
-    # The static crew assignment should still exist (but is overridden)
-    assert static_crew.get_assignments_by_role_id()[role.id].user == user
+    assert rgca.crew == static_crew

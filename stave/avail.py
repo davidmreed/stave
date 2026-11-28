@@ -193,15 +193,12 @@ class AvailabilityManager:
                 ),
                 Prefetch(
                     "event__games",
-                    queryset=models.Game.objects.filter(
-                        role_groups__in=application_form.role_groups.all()
-                    ).distinct(),
                 ),
                 Prefetch(
                     "event__games__role_group_crew_assignments",
-                    queryset=models.RoleGroupCrewAssignment.objects.filter(
-                        role_group__in=application_form.role_groups.all()
-                    ).select_related("crew", "role_group"),
+                    queryset=models.RoleGroupCrewAssignment.objects.select_related(
+                        "crew", "role_group"
+                    ),
                 ),
                 "event__games__role_group_crew_assignments__crew__role_group__roles",
                 "event__games__role_group_crew_assignments__crew_overrides__role_group__roles",
@@ -330,9 +327,14 @@ class AvailabilityManager:
     @property
     @functools.cache
     def game_counts_by_user(self) -> dict[UUID, int]:
-        return {
-            a.user.id: self.get_game_count_for_user(a.user) for a in self.applications
-        }
+        map = defaultdict(lambda: 0)
+        map.update(
+            {
+                user_id: self.get_game_count_for_user(models.User(id=user_id))
+                for user_id in self.user_availability
+            }
+        )
+        return map
 
     @property
     @functools.cache
@@ -484,12 +486,12 @@ class AvailabilityManager:
     def get_non_swappable_assignments(
         self,
         user: models.User,
-        crew: models.Crew,
+        crew_kind: models.CrewKind,
         game: models.Game | None,
         role: models.Role,
     ) -> list[UserAvailabilityEntry]:
         entry = UserAvailabilityEntry(
-            crew,
+            models.Crew(crew_kind, role_group=role.role_group),
             role,
             game.start_time if game else None,
             game.end_time if game else None,
@@ -498,7 +500,7 @@ class AvailabilityManager:
 
         return [
             t
-            for t in self._get_avail_data_for_crew_kind(crew.kind)[user.id]
+            for t in self._get_avail_data_for_crew_kind(crew_kind)[user.id]
             if t.overlaps(entry, self.role_groups)
             is ConflictKind.NON_SWAPPABLE_CONFLICT
         ]
@@ -744,21 +746,33 @@ class AvailabilityManager:
     def set_crew_assignment(
         self,
         role_group: models.RoleGroup,
-        crew: models.Crew,
+        static_crew: models.Crew | None,
         game: models.Game,
     ) -> None:
         with transaction.atomic():
             # 1. Locate the existing RoleGroupCrewAssignment and remove any static crew.
+            # Leaving the static crew in place would cause false conflicts.
             existing_crew_assignment = models.RoleGroupCrewAssignment.objects.filter(
                 game=game,
                 role_group=role_group,
-            ).first()
-            static_crew = existing_crew_assignment.crew
+            ).get()
             existing_crew_assignment.crew = None
-            # 2. Remove any existing override-crew CrewAssignments
-            if existing_crew_assignment.crew_overrides:
-                existing_crew_assignment.crew_overrides.assignments.all().delete()
 
+            # 2. Remove any existing override-crew CrewAssignments
+            # Same as above. We could in theory retain CrewAssignments that
+            # are blank in the static crew, but this is unlikely to be the
+            # user intent.
+            if existing_crew_assignment:
+                existing_crew_assignment.crew_overrides.assignments.all().delete()
+            else:
+                crew_overrides = models.Crew.objects.create(
+                    kind=models.CrewKind.OVERRIDE_CREW,
+                    role_group=role_group,
+                    event_id=game.event_id,
+                )
+                existing_crew_assignment.crew_overrides = crew_overrides
+
+            existing_crew_assignment.save()
             # 3. Check whether any members of the static crew are unavailable.
             #   a. if swappable, swap them out of their existing assignments.
             #   b. if not swappable, override them to a blank on the new override crew.
@@ -768,37 +782,27 @@ class AvailabilityManager:
                 for ca in static_crew.assignments.all():
                     user = ca.user
                     role = ca.role
-                    self._swap_out_of_assignments(user, crew, role)
+
+                    # We pass OVERRIDE_CREW here because it will cause
+                    # us to use per-game availability, rather than static
+                    # availability.
                     if self.get_non_swappable_assignments(
-                        user, crew, crew.get_context(), role
+                        user, models.CrewKind.OVERRIDE_CREW, game, role
                     ):
+                        print(f"Marking {role=} as non-swappable")
                         non_swappable.append(role)
+                    else:
+                        print(f"Swapping out of assignments for {user=}, {role=}")
+                        self._swap_out_of_assignments(user, static_crew, role)
 
-            # Set the override crew on the RoleGroupCrewAssignment
-            existing_crew_assignment.crew_overrides = crew
+            # Set the crew on the RoleGroupCrewAssignment
+            existing_crew_assignment.crew = static_crew
 
-            # Create blank assignments on the new override crew for all roles
-            # that have assignments on the static crew. This prevents the
-            # static crew members from being silently re-staffed.
-            if static_crew:
-                for ca in static_crew.assignments.all():
-                    # Only create blank if there isn't already one (from non-swappable handling)
-                    existing_blank = crew.assignments.filter(
-                        role=ca.role, user=None
-                    ).first()
-                    if not existing_blank:
-                        models.CrewAssignment.objects.create(
-                            crew=crew,
-                            role=ca.role,
-                            user=None,
-                        )
-
+            # Create blank assignments on the override crew for all roles
+            # that we couldn't swap out of.
             for non_swappable_role in non_swappable:
                 models.CrewAssignment.objects.create(
-                    crew=crew,
+                    crew=existing_crew_assignment.crew_overrides,
                     role=non_swappable_role,
                     user=None,
                 )
-
-            # 4. Save the RoleGroupCrewAssignment.
-            existing_crew_assignment.save()

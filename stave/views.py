@@ -1804,6 +1804,7 @@ class SetGameCrewView(LoginRequiredMixin, views.View):
 
             # FIXME: if overwriting existing crew, remove null overrides.
             # FIXME: check availability for all crew members. Add null overrides if needed.
+            # FIXME: use the AM methods
             rgca.crew = crew
             rgca.save()
 
