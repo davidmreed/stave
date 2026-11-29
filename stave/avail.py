@@ -39,8 +39,7 @@ class UserAvailabilityEntry:
     role: models.Role
     # Denormalize these off the crew's Game
     # to avoid excess queries.
-    start_time: datetime | None
-    end_time: datetime | None
+    game: models.Game | None
     exclusive: bool
 
     def overlaps(
@@ -48,17 +47,7 @@ class UserAvailabilityEntry:
         other: "UserAvailabilityEntry",
         swappable_role_groups: set[models.RoleGroup],
     ) -> ConflictKind:
-        has_times = None not in (
-            self.start_time,
-            self.end_time,
-            other.start_time,
-            other.end_time,
-        )
-        if (
-            self.start_time == other.start_time
-            and self.end_time == other.end_time
-            and self.crew.role_group == other.crew.role_group
-        ):
+        if self.game == other.game and self.crew.role_group == other.crew.role_group:
             # This is a self-swap: either the same crew entirely,
             # or an override crew and a static crew assigned to the
             # same game. That means we need to account for role
@@ -67,13 +56,14 @@ class UserAvailabilityEntry:
                 return ConflictKind.SWAPPABLE_CONFLICT
             else:
                 return ConflictKind.NONE
-        elif has_times:
+        elif self.game and other.game:
             # This is a comparison between two override crews, which always
             # have defined start and end times, or between two assigned static crews
             # or an assigned static crew and an override crew, which will
             # also have times.
             time_overlap = (
-                self.start_time <= other.end_time and self.end_time >= other.start_time
+                self.game.start_time < other.game.end_time
+                and self.game.end_time > other.game.start_time
             )
 
             if time_overlap:
@@ -296,8 +286,7 @@ class AvailabilityManager:
                     UserAvailabilityEntry(
                         crew=assignment.crew,
                         role=assignment.role,
-                        start_time=game.start_time,
-                        end_time=game.end_time,
+                        game=game,
                         exclusive=not assignment.role.nonexclusive,
                     )
                 )
@@ -311,7 +300,7 @@ class AvailabilityManager:
         # time window get coalesced.
         return len(
             set(
-                (a.start_time, a.end_time)
+                (a.game.start_time, a.game.end_time)
                 for a in self.user_availability.get(user.id, [])
             )
         )
@@ -339,7 +328,6 @@ class AvailabilityManager:
                         crew,
                         assignment.role,
                         None,
-                        None,
                         not assignment.role.nonexclusive,
                     )
                 )
@@ -356,7 +344,6 @@ class AvailabilityManager:
                     UserAvailabilityEntry(
                         crew,
                         assignment.role,
-                        None,
                         None,
                         not assignment.role.nonexclusive,
                     )
@@ -411,8 +398,7 @@ class AvailabilityManager:
         entry = UserAvailabilityEntry(
             crew,
             role,
-            game.start_time if game else None,
-            game.end_time if game else None,
+            game,
             not role.nonexclusive,
         )
 
@@ -463,8 +449,7 @@ class AvailabilityManager:
         entry = UserAvailabilityEntry(
             crew,
             role,
-            game.start_time if game else None,
-            game.end_time if game else None,
+            game,
             not role.nonexclusive,
         )
 
@@ -485,8 +470,7 @@ class AvailabilityManager:
         entry = UserAvailabilityEntry(
             models.Crew(crew_kind, role_group=role.role_group),
             role,
-            game.start_time if game else None,
-            game.end_time if game else None,
+            game,
             not role.nonexclusive,
         )
 
@@ -510,8 +494,7 @@ class AvailabilityManager:
         entry = UserAvailabilityEntry(
             crew,
             role,
-            game.start_time if game else None,
-            game.end_time if game else None,
+            game,
             not role.nonexclusive,
         )
 

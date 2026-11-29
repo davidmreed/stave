@@ -23,8 +23,7 @@ def existing_entry(db):
     return UserAvailabilityEntry(
         crew=crew,
         role=role,
-        start_time=start_time,
-        end_time=end_time,
+        game=models.Game(start_time=start_time, end_time=end_time),
         exclusive=True,
     )
 
@@ -37,8 +36,7 @@ def existing_static_crew_entry(db):
     return UserAvailabilityEntry(
         crew=crew,
         role=role,
-        start_time=None,
-        end_time=None,
+        game=None,
         exclusive=True,
     )
 
@@ -51,8 +49,7 @@ def existing_event_crew_entry(db):
     return UserAvailabilityEntry(
         crew=crew,
         role=role,
-        start_time=None,
-        end_time=None,
+        game=None,
         exclusive=True,
     )
 
@@ -63,8 +60,10 @@ def test_user_availability_entry__full_overlap_same_crew_exclusive(existing_entr
             UserAvailabilityEntry(
                 crew=existing_entry.crew,
                 role=models.Role(),
-                start_time=existing_entry.start_time,
-                end_time=existing_entry.end_time,
+                game=models.Game(
+                    start_time=existing_entry.game.start_time,
+                    end_time=existing_entry.game.end_time,
+                ),
                 exclusive=True,
             ),
             set(),
@@ -79,8 +78,10 @@ def test_user_availability_entry__abutting_left_same_crew_exclusive(existing_ent
             UserAvailabilityEntry(
                 crew=existing_entry.crew,
                 role=models.Role(),
-                start_time=existing_entry.end_time,
-                end_time=existing_entry.end_time + timedelta(hours=2),
+                game=models.Game(
+                    start_time=existing_entry.game.end_time,
+                    end_time=existing_entry.game.end_time + timedelta(hours=2),
+                ),
                 exclusive=True,
             ),
             set(),
@@ -95,8 +96,10 @@ def test_user_availability_entry__abutting_right_same_crew_exclusive(existing_en
             UserAvailabilityEntry(
                 crew=existing_entry.crew,
                 role=models.Role(),
-                start_time=existing_entry.start_time - timedelta(hours=2),
-                end_time=existing_entry.start_time,
+                game=models.Game(
+                    start_time=existing_entry.game.start_time - timedelta(hours=2),
+                    end_time=existing_entry.game.start_time,
+                ),
                 exclusive=True,
             ),
             set(),
@@ -105,14 +108,35 @@ def test_user_availability_entry__abutting_right_same_crew_exclusive(existing_en
     )
 
 
-def test_user_availability_entry__full_overlap_same_crew_nonexclusive(existing_entry):
+def test_user_availability_entry__full_overlap_same_crew_diff_game_nonexclusive(
+    existing_entry,
+):
     assert (
         existing_entry.overlaps(
             UserAvailabilityEntry(
                 crew=existing_entry.crew,
                 role=models.Role(),
-                start_time=existing_entry.start_time,
-                end_time=existing_entry.end_time,
+                game=models.Game(
+                    start_time=existing_entry.game.start_time,
+                    end_time=existing_entry.game.end_time,
+                ),
+                exclusive=False,
+            ),
+            set(),
+        )
+        == ConflictKind.SWAPPABLE_CONFLICT
+    )
+
+
+def test_user_availability_entry__full_overlap_same_crew_same_game_nonexclusive(
+    existing_entry,
+):
+    assert (
+        existing_entry.overlaps(
+            UserAvailabilityEntry(
+                crew=existing_entry.crew,
+                role=models.Role(),
+                game=existing_entry.game,
                 exclusive=False,
             ),
             set(),
@@ -127,8 +151,10 @@ def test_user_availability_entry__full_overlap_other_crew_non_swappable(existing
             UserAvailabilityEntry(
                 crew=CrewFactory(kind=models.CrewKind.OVERRIDE_CREW),
                 role=models.Role(),
-                start_time=existing_entry.start_time,
-                end_time=existing_entry.end_time,
+                game=models.Game(
+                    start_time=existing_entry.game.start_time,
+                    end_time=existing_entry.game.end_time,
+                ),
                 exclusive=True,
             ),
             set(),
@@ -144,8 +170,10 @@ def test_user_availability_entry__full_overlap_other_crew_swappable(existing_ent
             UserAvailabilityEntry(
                 crew=other_crew,
                 role=models.Role(),
-                start_time=existing_entry.start_time,
-                end_time=existing_entry.end_time,
+                game=models.Game(
+                    start_time=existing_entry.game.start_time,
+                    end_time=existing_entry.game.end_time,
+                ),
                 exclusive=False,
             ),
             set([other_crew.role_group]),
@@ -160,8 +188,10 @@ def test_user_availability_entry__partial_overlap(existing_entry):
             UserAvailabilityEntry(
                 crew=existing_entry.crew,
                 role=models.Role(),
-                start_time=existing_entry.start_time + timedelta(hours=1),
-                end_time=existing_entry.end_time,
+                game=models.Game(
+                    start_time=existing_entry.game.start_time + timedelta(hours=1),
+                    end_time=existing_entry.game.end_time,
+                ),
                 exclusive=True,
             ),
             set(),
@@ -178,8 +208,7 @@ def test_user_availability_entry__overlap_same_static_crew_exclusive(
             UserAvailabilityEntry(
                 crew=existing_static_crew_entry.crew,
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=True,
             ),
             set(),
@@ -196,8 +225,7 @@ def test_user_availability_entry__overlap_same_static_crew_nonexclusive(
             UserAvailabilityEntry(
                 crew=existing_static_crew_entry.crew,
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=False,
             ),
             set(),
@@ -214,8 +242,7 @@ def test_user_availability_entry__overlap_other_static_crew_non_swappable(
             UserAvailabilityEntry(
                 crew=CrewFactory(kind=models.CrewKind.GAME_CREW),
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=True,
             ),
             set(),
@@ -233,8 +260,7 @@ def test_user_availability_entry__overlap_other_static_crew_swappable(
             UserAvailabilityEntry(
                 crew=other_crew,
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=True,
             ),
             set([other_crew.role_group]),
@@ -271,15 +297,13 @@ def test_user_availability_entry__override_of_static_crew(db):
     override_entry = UserAvailabilityEntry(
         crew=override_crew,
         role=role,
-        start_time=game.start_time,
-        end_time=game.end_time,
+        game=game,
         exclusive=True,
     )
     static_entry = UserAvailabilityEntry(
         crew=static_crew,
         role=role,
-        start_time=game.start_time,
-        end_time=game.end_time,
+        game=game,
         exclusive=True,
     )
 
@@ -296,8 +320,7 @@ def test_user_availability_entry__override_of_static_crew(db):
     static_entry_nonexclusive = UserAvailabilityEntry(
         crew=static_crew,
         role=role,
-        start_time=game.start_time,
-        end_time=game.end_time,
+        game=game,
         exclusive=False,
     )
     assert (
@@ -316,8 +339,7 @@ def test_user_availability_entry__overlap_same_event_crew_exclusive(
             UserAvailabilityEntry(
                 crew=existing_event_crew_entry.crew,
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=True,
             ),
             set(),
@@ -334,8 +356,7 @@ def test_user_availability_entry__overlap_same_event_crew_nonexclusive(
             UserAvailabilityEntry(
                 crew=existing_event_crew_entry.crew,
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=False,
             ),
             set(),
@@ -352,8 +373,7 @@ def test_user_availability_entry__overlap_other_event_crew_non_swappable(
             UserAvailabilityEntry(
                 crew=CrewFactory(kind=models.CrewKind.EVENT_CREW),
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=True,
             ),
             set(),
@@ -371,8 +391,7 @@ def test_user_availability_entry__overlap_other_event_crew_swappable(
             UserAvailabilityEntry(
                 crew=other_crew,
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=True,
             ),
             set([other_crew.role_group]),
@@ -388,8 +407,7 @@ def test_user_availability_entry__non_meaningful(existing_event_crew_entry):
             UserAvailabilityEntry(
                 crew=other_crew,
                 role=models.Role(),
-                start_time=None,
-                end_time=None,
+                game=None,
                 exclusive=True,
             ),
             set(),
@@ -533,8 +551,7 @@ def test_user_availability(db):
     entry = entries[0]
     assert entry.crew == crew
     assert entry.role == role
-    assert entry.start_time == game.start_time
-    assert entry.end_time == game.end_time
+    assert entry.game == game
     assert entry.exclusive is True
 
 
@@ -562,8 +579,7 @@ def test_user_event_availability(db):
     entry = entries[0]
     assert entry.crew == crew
     assert entry.role == role
-    assert entry.start_time is None
-    assert entry.end_time is None
+    assert entry.game is None
     assert entry.exclusive is True
 
 
@@ -598,8 +614,7 @@ def test_user_static_crew_availability(db):
     entry = entries[0]
     assert entry.crew == crew
     assert entry.role == role
-    assert entry.start_time is None
-    assert entry.end_time is None
+    assert entry.game is None
     assert entry.exclusive is True
 
 

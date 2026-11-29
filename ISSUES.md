@@ -37,7 +37,8 @@ From a static crew assignment to an override crew
 
 Assigning a static crew
 
-- [V] Existing override-crew assignments should be removed (should we retain override crew assignments that are not populated by the static crew?)
+- [  ] We should handle the case where the _static crew itself_ has a conflict.
+- [V] Existing override-crew assignments should be removed
 - [FAIL] Members should be swapped out of swappable roles
 - [FAIL] Unavailable members should be overridden to blank
 - [ ] Members newly available due to override-crew assignment removal should NOT be added to static crew assignments where they were previously blanked.
