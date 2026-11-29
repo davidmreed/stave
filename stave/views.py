@@ -1785,13 +1785,17 @@ class SetGameCrewView(LoginRequiredMixin, views.View):
         crew_id: UUID | None = None,
     ) -> HttpResponse:
         with transaction.atomic():
+            form = get_object_or_404(
+                models.ApplicationForm.objects.all(),
+                slug=form_slug,
+                event__slug=event_slug,
+                event__league__slug=league_slug,
+            )
             game: models.Game = get_object_or_404(
                 models.Game.objects.manageable(request.user),
                 pk=game_id,
             )
-            rgca: models.RoleGroupCrewAssignment = get_object_or_404(
-                game.role_group_crew_assignments.all(), role_group_id=role_group_id
-            )
+            role_group = get_object_or_404(form.role_groups.all(), id=role_group_id)
             if crew_id:
                 crew = get_object_or_404(
                     models.Crew.objects.filter(
@@ -1802,21 +1806,8 @@ class SetGameCrewView(LoginRequiredMixin, views.View):
             else:
                 crew = None
 
-            # FIXME: if overwriting existing crew, remove null overrides.
-            # FIXME: check availability for all crew members. Add null overrides if needed.
-            # FIXME: use the AM methods
-            rgca.crew = crew
-            rgca.save()
-
-            if not rgca.crew:
-                # Remove any CrewAssignments we used to
-                # set a static crew member to a blank.
-                models.CrewAssignment.objects.filter(
-                    user=None,
-                    crew__kind=models.CrewKind.OVERRIDE_CREW,
-                    crew__role_group_override_assignments__game=game,
-                    crew__role_group_id=role_group_id,
-                ).delete()
+            am = AvailabilityManager.with_application_form(form)
+            am.set_crew_assignment(role_group, crew, game)
 
         redirect_url = request.POST.get("redirect_url")
         if redirect_url and url_has_allowed_host_and_scheme(

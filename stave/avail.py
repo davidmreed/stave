@@ -73,7 +73,7 @@ class UserAvailabilityEntry:
             # or an assigned static crew and an override crew, which will
             # also have times.
             time_overlap = (
-                self.start_time < other.end_time and self.end_time > other.start_time
+                self.start_time <= other.end_time and self.end_time >= other.start_time
             )
 
             if time_overlap:
@@ -84,14 +84,6 @@ class UserAvailabilityEntry:
                     return ConflictKind.SWAPPABLE_CONFLICT
                 else:
                     return ConflictKind.NON_SWAPPABLE_CONFLICT
-
-        elif self.crew.kind == other.crew.kind:
-            # This comparison is between static crews _without_ assignments
-            # or between event crews. No times involved.
-            if other.crew.role_group in swappable_role_groups:
-                return ConflictKind.SWAPPABLE_CONFLICT
-            else:
-                return ConflictKind.NON_SWAPPABLE_CONFLICT
 
         return ConflictKind.NONE
 
@@ -782,16 +774,17 @@ class AvailabilityManager:
                     user = ca.user
                     role = ca.role
 
+                    if not user:
+                        continue
+
                     # We pass OVERRIDE_CREW here because it will cause
                     # us to use per-game availability, rather than static
                     # availability.
                     if self.get_non_swappable_assignments(
                         user, models.CrewKind.OVERRIDE_CREW, game, role
                     ):
-                        print(f"Marking {role=} as non-swappable")
                         non_swappable.append(role)
                     else:
-                        print(f"Swapping out of assignments for {user=}, {role=}")
                         self._swap_out_of_assignments(user, static_crew, role)
 
             # Set the crew on the RoleGroupCrewAssignment

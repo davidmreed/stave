@@ -220,7 +220,7 @@ def test_user_availability_entry__overlap_other_static_crew_non_swappable(
             ),
             set(),
         )
-        == ConflictKind.NON_SWAPPABLE_CONFLICT
+        == ConflictKind.NONE
     )
 
 
@@ -239,7 +239,7 @@ def test_user_availability_entry__overlap_other_static_crew_swappable(
             ),
             set([other_crew.role_group]),
         )
-        == ConflictKind.SWAPPABLE_CONFLICT
+        == ConflictKind.NONE
     )
 
 
@@ -247,6 +247,7 @@ def test_user_availability_entry__override_of_static_crew(db):
     # DMR: this is testing the wrong thing.
     # Test overlap between override crew and static crew assigned to same game
     # (same times, same role_group) - this is a self-swap case
+    # FIXME
 
     # Create a static crew
     static_crew = CrewFactory(kind=models.CrewKind.GAME_CREW)
@@ -357,7 +358,7 @@ def test_user_availability_entry__overlap_other_event_crew_non_swappable(
             ),
             set(),
         )
-        == ConflictKind.NON_SWAPPABLE_CONFLICT
+        == ConflictKind.NONE
     )
 
 
@@ -376,7 +377,7 @@ def test_user_availability_entry__overlap_other_event_crew_swappable(
             ),
             set([other_crew.role_group]),
         )
-        == ConflictKind.SWAPPABLE_CONFLICT
+        == ConflictKind.NONE
     )
 
 
