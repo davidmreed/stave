@@ -7,7 +7,7 @@ Inside a single static crew
 
 From one static crew to another
 
-- [FAIL] This should not make swapping available. It should be valid to place someone on multiple static crews, even across role groups
+- [V] This should not make swapping available. It should be valid to place someone on multiple static crews, even across role groups
   This crashes.
 
 From one event crew to another
@@ -22,7 +22,7 @@ Inside a single override crew
 From one override crew to another on the same Role Group
 
 - [FAIL] Swap assignee from one slot to another.
-  - [ ]... with a nonexclusive assignment retained.
+  - [ ]... with a nonexclusive assignment NOT retained.
 
 From one override crew to another on a different Role Group
 
@@ -38,6 +38,7 @@ From a static crew assignment to an override crew
 Assigning a static crew
 
 - [V] Existing override-crew assignments should be removed (should we retain override crew assignments that are not populated by the static crew?)
+- [FAIL] Members should be swapped out of swappable roles
 - [FAIL] Unavailable members should be overridden to blank
 - [ ] Members newly available due to override-crew assignment removal should NOT be added to static crew assignments where they were previously blanked.
       This needs to be a user decision. (We cannot tell the difference between a user blank and our blank)
