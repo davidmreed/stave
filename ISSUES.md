@@ -56,11 +56,7 @@ Filling an empty slot on a static crew
 
 # Bugs
 
-- [FIXED] Adjacent games are treated as overlaps
 - Assigning on a static crew jumps to the first game, not back to the static crew's header.
 - Why is the THO page not showing Crew Builder?
-- When Game 1 and Game 2 are at the same time, staffed people on the same Role Group incorrectly show Available for the other game.
-  - We need to add the Game to the UserAvailabilityEntry, not just the times.
-  - This is an existing bug and we can ship with it present.
 - We should show a warning when the user seeks to select an already assigned static crew member on another static crew, but not block it.
 - The Already Assigned banner is hideous
